@@ -48,9 +48,7 @@ class ParamEscaper:
         # string formatting here.
         if isinstance(item, bytes):
             item = item.decode("utf-8")
-        return "'{}'".format(
-            item.replace("\\", "\\\\").replace("'", "\\'").replace("%", "%%")
-        )
+        return "'{}'".format(item.replace("\\", "\\\\").replace("'", "\\'"))
 
     def escape_binary(self, item):
         return f"unhex('{bytes(item).hex()}')"
@@ -95,7 +93,11 @@ class OperationRenderer:
         return query
 
     def render_operation(self, operation: str, parameters: Parameters | None) -> str:
-        return self.mogrify(operation, parameters).replace("%%", "%")
+        """The statement to send. SQLAlchemy writes a literal ``%`` as ``%%``. Formatting in
+        the parameters undoes that, so only a statement without any still needs it."""
+        if parameters:
+            return self.mogrify(operation, parameters)
+        return operation.replace("%%", "%")
 
     def render_multi_row_insert(
         self, operation: str, seq_of_parameters: Sequence[Parameters]
@@ -105,7 +107,7 @@ class OperationRenderer:
         m = RE_INSERT_VALUES.match(operation)
         if not m:
             return None
-        q_prefix = m.group(1)
+        q_prefix = m.group(1).replace("%%", "%")
         q_values = m.group(2).rstrip()
         values_list = [
             q_values % _escaper.escape_args(parameters)

@@ -15,6 +15,7 @@ from sqlalchemy import (
     inspect,
     insert,
     select,
+    testing,
     text,
 )
 from sqlalchemy.testing import eq_, fixtures, is_false, is_true
@@ -37,6 +38,12 @@ class BasicUsageTest(fixtures.TablesTest):
             Column("active", Boolean),
             Column("joined", Date),
             Column("balance", Numeric(10, 2)),
+        )
+        Table(
+            "percent_signs",
+            metadata,
+            Column("id", Integer),
+            Column("share % of total", String(50)),
         )
 
     def test_inspector_describes_table(self, connection):
@@ -79,6 +86,23 @@ class BasicUsageTest(fixtures.TablesTest):
             connection.scalar(text("SELECT CONCAT(:value, '%')"), {"value": "50"}),
             "50%",
         )
+        eq_(
+            connection.scalar(text("SELECT 'a%%b' WHERE :value = 1"), {"value": 1}),
+            "a%%b",
+        )
+
+    @testing.combinations(1, 3, argnames="row_count")
+    def test_percent_round_trip(self, connection, row_count):
+        table = self.tables.percent_signs
+        share = table.c["share % of total"]
+        rows = list(enumerate(["50%", "50%%", "%(id)s"][:row_count]))
+
+        connection.execute(
+            insert(table), [{"id": i, share.name: value} for i, value in rows]
+        )
+
+        eq_(connection.execute(select(table).order_by(table.c.id)).all(), rows)
+        eq_(connection.scalar(select(table.c.id).where(share == "50%")), 0)
 
     def test_types_round_trip(self, connection):
         table = self.tables.basic_usage
